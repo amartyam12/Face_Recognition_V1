@@ -23,7 +23,7 @@ This project uses:
 
 Before installing, make sure you have:
 
-- Python 3.9 or newer
+- Python 3.9 to 3.12
 - A working webcam
 - A Linux/macOS/Windows machine with camera access
 - Internet access to install Python packages
