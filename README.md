@@ -177,7 +177,6 @@ live_face_tracker/
 ├── register_profile.py
 ├── requirements.txt
 ├── README.md
-├── registered_face/
 ├── registered_faces/
 └── venv/
 ```
