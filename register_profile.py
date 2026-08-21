@@ -4,7 +4,7 @@ import numpy as np
 from insightface.app import FaceAnalysis
 
 USER_NAME = "Amartya"
-SAVE_FILE = "registered_faces/my_master_profile.pkl"
+SAVE_FILE = "registered_faces/trained_profile.pkl"
 
 print("Booting up InsightFace on Intel OpenVINO...")
 
