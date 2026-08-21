@@ -3,7 +3,7 @@ import pickle
 import numpy as np
 from insightface.app import FaceAnalysis
 
-USER_NAME = "Amartya"
+USER_NAME = "Amartya"  #give the usr name here, it will be used to save the profile in a .pkl file
 SAVE_FILE = "registered_faces/trained_profile.pkl"
 
 print("Booting up InsightFace on Intel OpenVINO...")
