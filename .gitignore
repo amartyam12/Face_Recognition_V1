@@ -1,0 +1,18 @@
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Local generated data
+registered_face/
+registered_faces/
+
+# OS files
+.DS_Store
+Thumbs.db
