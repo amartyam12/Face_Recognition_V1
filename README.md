@@ -226,6 +226,32 @@ python register_profile.py
 python live_tracker.py
 ```
 
+**Multi-Face Mode (register_profile2.py & live_tracker2.py)**
+
+This repository also includes a multi-face workflow that lets you register multiple people and store all profiles together in a single database file. Use the `register_profile2.py` script to add (or update) a person's profile and `live_tracker2.py` to run real-time recognition against the entire database.
+
+- **Database file:** `registered_faces/face_database.pkl` — a single pickle file containing a dictionary that maps `name -> embedding` for every registered user.
+- **Registering:** Run `python register_profile2.py`. The script will prompt for a name, then guide you through 9 multi-angle captures (press `c` to capture each angle). When complete, it computes a normalized "master" embedding (average of the 9 angles) and saves or updates the entry in `face_database.pkl`.
+- **Realtime tracking:** Run `python live_tracker2.py`. The tracker loads `registered_faces/face_database.pkl`, detects faces in the webcam feed, computes cosine similarity between each detected face embedding and every profile in the database, and labels matched faces.
+- **Similarity threshold:** `live_tracker2.py` uses `THRESHOLD = 0.45` by default. Matches above this threshold are considered known (green box). Adjust the value if you need stricter or looser matching.
+- **How multi-face matching works:** `register_profile2.py` stores a single normalized embedding per person (mean of 9 captured embeddings). `live_tracker2.py` compares each live face's embedding against all stored embeddings using cosine similarity and selects the best-scoring profile.
+- **Adding multiple people:** Re-run `python register_profile2.py` for each person and provide a different name when prompted. Each run will add or update that person's entry in the single `face_database.pkl` file.
+- **Inspecting the database:** You can view the registered names programmatically or with a small Python snippet:
+
+```python
+import pickle
+with open('registered_faces/face_database.pkl','rb') as f:
+	db = pickle.load(f)
+print('Registered:', list(db.keys()))
+```
+
+**Notes & troubleshooting for multi-face mode**
+- Both scripts use InsightFace with an OpenVINO execution provider first and CPU as a fallback. If your platform doesn't have OpenVINO or the configured NPU, the scripts will still run on CPU but may be slower.
+- Make sure the `registered_faces` folder exists or allow the registration script to create it (the script calls `os.makedirs('registered_faces', exist_ok=True)`).
+- If `live_tracker2.py` fails with "Could not find registered_faces/face_database.pkl", run `python register_profile2.py` first to create the database.
+- To remove a user, open the `registered_faces/face_database.pkl` file with Python, pop the key, and write the file back using `pickle.dump()`.
+
+
 ---
 
 ## License
