@@ -11,8 +11,8 @@ print("Booting up InsightFace on Intel OpenVINO...")
 # 1. Initialize our OpenVINO Hardware-Accelerated Pipeline
 providers = ['OpenVINOExecutionProvider', 'CPUExecutionProvider']
 # provider_options = [{'device_type': 'GPU'}, {}]  # For GPU Use
-# provider_options = [{'device_type': 'NPU'}, {}]  # For NPU Use
-provider_options = [{'device_type': 'CPU'}, {}]  # For CPU Use
+provider_options = [{'device_type': 'NPU'}, {}]  # For NPU Use
+# provider_options = [{'device_type': 'CPU'}, {}]  # For CPU Use
 app = FaceAnalysis(name='buffalo_l', providers=providers, provider_options=provider_options)
 app.prepare(ctx_id=0, det_size=(640, 640))
 

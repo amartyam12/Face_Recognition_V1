@@ -4,6 +4,7 @@ import numpy as np
 import os
 from insightface.app import FaceAnalysis
 
+
 # ==========================================
 # 1. HELPER FUNCTION: COSINE SIMILARITY
 # ==========================================
@@ -17,6 +18,7 @@ def compute_similarity(embedding1, embedding2):
     norm2 = np.linalg.norm(embedding2)
     return dot_product / (norm1 * norm2)
 
+
 # ==========================================
 # 2. LOAD MASTER PROFILE (.pkl)
 # ==========================================
@@ -24,7 +26,9 @@ PROFILE_PATH = "registered_faces/my_master_profile.pkl"
 
 if not os.path.exists(PROFILE_PATH):
     print(f"[ERROR] Could not find profile at '{PROFILE_PATH}'")
-    print("Please run 'python register_profile.py' first to build your 9-angle profile.")
+    print(
+        "Please run 'python register_profile.py' first to build your 9-angle profile."
+    )
     exit()
 
 print(f"Loading master profile from {PROFILE_PATH}...")
@@ -39,11 +43,13 @@ print(f"Successfully loaded profile for: {USER_NAME}\n")
 # 3. INITIALIZE INTEL OPENVINO INFERENCE
 # ==========================================
 print("Booting InsightFace with Intel OpenVINO acceleration...")
-providers = ['OpenVINOExecutionProvider', 'CPUExecutionProvider']
+providers = ["OpenVINOExecutionProvider", "CPUExecutionProvider"]
 # provider_options = [{'device_type': 'GPU'}, {}]  # For GPU use
 # provider_options = [{'device_type': 'NPU'}, {}]  # For NPU use
-provider_options = [{'device_type': 'CPU'}, {}]  # For CPU use
-app = FaceAnalysis(name='buffalo_l', providers=providers, provider_options=provider_options)
+provider_options = [{"device_type": "CPU"}, {}]  # For CPU use
+app = FaceAnalysis(
+    name="buffalo_l", providers=providers, provider_options=provider_options
+)
 app.prepare(ctx_id=0, det_size=(640, 640))
 print("Model pipeline ready!\n")
 
@@ -90,11 +96,7 @@ while True:
             label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
         )
         cv2.rectangle(
-            frame,
-            (x1, y1 - text_height - 10),
-            (x1 + text_width, y1),
-            color,
-            -1
+            frame, (x1, y1 - text_height - 10), (x1 + text_width, y1), color, -1
         )
         cv2.putText(
             frame,
@@ -103,13 +105,13 @@ while True:
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
             (255, 255, 255),
-            2
+            2,
         )
 
     # Display video stream
     cv2.imshow("Live Face Tracker (Press 'Q' to quit)", frame)
 
-    if cv2.waitKey(1) & 0xFF == ord('q'):
+    if cv2.waitKey(1) & 0xFF == ord("q"):
         break
 
 # Cleanup
