@@ -2,3 +2,8 @@ insightface==0.7.3
 onnxruntime-openvino
 opencv-python
 numpy
+customtkinter
+Pillow
+fastapi
+uvicorn[standard]
+python-dotenv

@@ -90,6 +90,10 @@ insightface==0.7.3
 onnxruntime-openvino
 opencv-python
 numpy
+customtkinter
+Pillow
+fastapi
+uvicorn[standard]
 ```
 
 If installation fails or a package is missing, try:
@@ -180,6 +184,55 @@ live_face_tracker/
 ├── registered_faces/
 └── venv/
 ```
+
+## Project scripts
+
+- **`register_profile.py`**: Single-user training flow. Captures 9 angles, computes a normalized master embedding, and saves to `registered_faces/trained_profile.pkl` (single-profile workflow).
+- **`live_tracker.py`**: Single-user live tracking. Loads a single saved profile from `registered_faces/my_master_profile.pkl` (or the saved file) and compares live faces against that profile.
+- **`register_profile2.py`**: Multi-user registration. Prompts for a name and captures 9 angles, computes a normalized master embedding, and adds/updates an entry in the shared database at `registered_faces/face_database.pkl`.
+- **`live_tracker2.py`**: Multi-user live tracker. Loads `registered_faces/face_database.pkl` and matches each detected face against all stored profiles using cosine similarity.
+- **`backend.py`**: Reusable backend `FaceEngine` class used by the GUI and server. Handles model boot, database loading/saving, face detection, matching, and CRUD helpers.
+- **`frontend.py`** and **`dashboard.py`**: Desktop GUI clients built with `customtkinter`. `frontend.py` contains the full integrated app (training, live client, deletion UI). `dashboard.py` is a simplified launcher/dashboard that triggers `register_profile2.py`, `live_tracker2.py`, and `delete_user.py`.
+- **`server.py`**: FastAPI server exposing a web UI (see `templates/index.html`) and WebSocket endpoints for live streaming and training. Run it with `python server.py` or `uvicorn server:app --host 0.0.0.0 --port 8000` and open `http://localhost:8000`.
+- **`delete_user.py`**: CLI utility to list and remove users from the `face_database.pkl` file.
+
+## Web UI & Cloudflare Tunnel (remote access)
+
+The project includes a FastAPI web UI at `templates/index.html`. For remote access you can tunnel the local server with Cloudflare `cloudflared` so the UI (and its WebSocket endpoints) are available from a public URL.
+
+1. Start the web server (local):
+
+```bash
+# Option A: run the bundled server script
+python server.py
+
+# Option B: run with Uvicorn for production-like performance
+uvicorn server:app --host 0.0.0.0 --port 8000
+```
+
+2. Start Cloudflare Tunnel to expose port 8000 (example):
+
+```bash
+cloudflared tunnel --url http://localhost:8000
+```
+
+Cloudflared will print a public HTTPS URL (for example `https://abcd-1234.cloudflareworker.workers.dev`) — open that in a browser to reach the web UI remotely.
+
+Notes & security
+- The web UI uses WebSockets for video streaming and training; the frontend automatically switches to `wss://` when served over HTTPS.
+- Change the default admin password in `server.py` (`ADMIN_PASSWORD`) before exposing the app publicly, or update the code to read it from an environment variable for safer deployments.
+- Keep the `face_database.pkl` file private. Anyone with the web UI and admin password can trigger training or delete users.
+- For production, consider deploying behind a VPN or adding IP allowlists, and avoid running the camera-intensive model on an untrusted or resource-limited host.
+
+### Using a `.env` file for `ADMIN_PASSWORD`
+
+You can store the admin password in a local `.env` file so the server loads it automatically. Create a file named `.env` in the project root with the following content:
+
+```
+ADMIN_PASSWORD=your_strong_password_here
+```
+
+`server.py` uses `python-dotenv` to load this value; if the variable is missing it currently falls back to the insecure default `admin`. Keep `.env` out of version control (add it to `.gitignore`) and never share it publicly.
 
 ---
 
