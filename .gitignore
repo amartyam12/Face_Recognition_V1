@@ -17,3 +17,5 @@ registered_faces/
 # OS files
 .DS_Store
 Thumbs.db
+
+movement.log

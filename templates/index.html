@@ -1,101 +1,443 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Web Face Recognition</title>
+    <title>AI Security & Face Tracking</title>
+    <!-- Import Modern System Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: Arial, sans-serif; background-color: #121212; color: #fff; text-align: center; margin: 0;}
-        .tabs { display: flex; justify-content: center; background-color: #1f1f1f; padding: 10px; }
-        .tab-btn { background: none; border: none; color: white; padding: 10px 20px; font-size: 18px; cursor: pointer; }
-        .tab-btn.active { border-bottom: 3px solid #3a7ebf; }
-        .page { display: none; padding: 20px; }
-        .page.active { display: block; }
-        
-        button { background-color: #3a7ebf; color: white; border: none; padding: 10px 20px; font-size: 16px; cursor: pointer; border-radius: 5px; margin: 10px;}
-        ul { list-style-type: none; padding: 0; max-width: 400px; margin: 0 auto;}
-        li { background: #222; margin: 5px; padding: 10px; display: flex; justify-content: space-between; align-items: center;}
-        input[type="password"], input[type="text"] { border-radius: 5px; border: 1px solid #555; background: #333; color: white; padding: 10px; font-size: 16px;}
-        .checkbox-container { margin-top: 10px; font-size: 14px; color: #ccc; }
+        /* Base Variables & Reset */
+        :root {
+            --bg-base: #0f1117;
+            --bg-card: #1a1d27;
+            --bg-card-hover: #232733;
+            --border-color: #2d3142;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-blue: #0ea5e9;
+            --accent-blue-hover: #0284c7;
+            --accent-red: #ef4444;
+            --accent-red-hover: #dc2626;
+            --accent-green: #10b981;
+            --accent-cyan: #06b6d4;
+        }
 
-        /* Video Overlay Styling for Client Page */
-        .video-wrapper { position: relative; width: 640px; height: 480px; margin: 20px auto; display: none; }
-        #webcam { position: absolute; top: 0; left: 0; width: 640px; height: 480px; transform: scaleX(-1); border-radius: 8px; display: block; object-fit: cover;}
-        #overlay { position: absolute; top: 0; left: 0; width: 640px; height: 480px; z-index: 10; display: block; pointer-events: none; transition: all 0.1s ease-out; }
-        
-        /* Hidden canvas for capturing compressed binary frames */
-        #canvas { display: none; }
-        #trainResult { max-width: 100%; border: 2px solid #333; margin-top: 20px; border-radius: 8px;}
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-main);
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Top Navigation */
+        .navbar {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            padding: 20px;
+            background: var(--bg-card);
+            border-bottom: 1px solid var(--border-color);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .tab-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 10px 24px;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+        }
+
+        .tab-btn:hover {
+            background: var(--bg-card-hover);
+            color: var(--text-main);
+        }
+
+        .tab-btn.active {
+            background: rgba(14, 165, 233, 0.15);
+            color: var(--accent-blue);
+        }
+
+        /* Page Layouts */
+        .page {
+            display: none;
+            padding: 40px 20px;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            text-align: center;
+        }
+
+        /* Typography */
+        h2 {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        p.subtitle {
+            color: var(--text-muted);
+            margin-bottom: 30px;
+            font-size: 15px;
+        }
+
+        h3 {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+            text-align: left;
+        }
+
+        /* Cards & Panels */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+            margin-bottom: 24px;
+            text-align: left;
+        }
+
+        /* Buttons */
+        .btn {
+            border: none;
+            padding: 10px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background: var(--accent-blue);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--accent-blue-hover);
+        }
+
+        .btn-danger {
+            background: var(--accent-red);
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: var(--accent-red-hover);
+        }
+
+        .btn-success {
+            background: var(--accent-green);
+            color: white;
+        }
+
+        .btn-secondary {
+            background: var(--bg-card-hover);
+            color: var(--text-muted);
+            border: 1px solid var(--border-color);
+        }
+
+        .btn-secondary:hover {
+            background: #2d3142;
+            color: white;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+
+        /* Form Inputs */
+        .input-group {
+            margin-bottom: 20px;
+        }
+
+        input[type="password"],
+        input[type="text"] {
+            width: 100%;
+            max-width: 320px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-base);
+            color: white;
+            font-size: 15px;
+            outline: none;
+            transition: 0.2s;
+        }
+
+        input[type="password"]:focus,
+        input[type="text"]:focus {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.2);
+        }
+
+        .checkbox-container {
+            margin-top: 12px;
+            font-size: 14px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+        }
+
+        .checkbox-container input {
+            cursor: pointer;
+            accent-color: var(--accent-blue);
+            width: 16px;
+            height: 16px;
+        }
+
+        /* Video Overlay Styling */
+        .video-wrapper {
+            position: relative;
+            width: 640px;
+            height: 480px;
+            margin: 30px auto;
+            display: none;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+            border: 1px solid var(--border-color);
+            background: #000;
+        }
+
+        #webcam {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 640px;
+            height: 480px;
+            transform: scaleX(-1);
+            object-fit: cover;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 640px;
+            height: 480px;
+            z-index: 10;
+            pointer-events: none;
+            transition: all 0.1s ease-out;
+        }
+
+        #canvas {
+            display: none;
+        }
+
+        #trainResult {
+            max-width: 100%;
+            border: 1px solid var(--border-color);
+            margin-top: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        /* List Styles */
+        ul {
+            list-style-type: none;
+        }
+
+        li {
+            background: var(--bg-base);
+            margin-bottom: 8px;
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            font-weight: 500;
+        }
+
+        li .btn {
+            padding: 6px 12px;
+            font-size: 12px;
+        }
+
+        /* Status Toggle Flexbox */
+        .toggle-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding: 12px;
+            background: var(--bg-base);
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+
+        .toggle-info {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .toggle-title {
+            font-weight: 600;
+            font-size: 15px;
+        }
+
+        .toggle-desc {
+            font-size: 13px;
+            color: var(--text-muted);
+        }
     </style>
 </head>
+
 <body>
 
-    <div class="tabs">
-        <button class="tab-btn active" onclick="switchTab('admin')">Admin Page</button>
-        <button class="tab-btn" onclick="switchTab('client')">Client Page</button>
+    <div class="navbar">
+        <button class="tab-btn active" onclick="switchTab('admin')">Admin Dashboard</button>
+        <button class="tab-btn" onclick="switchTab('client')">Live Camera</button>
     </div>
 
-    <!-- Hidden canvas used by JS to grab image data -->
     <canvas id="canvas"></canvas>
 
     <!-- ADMIN PAGE -->
     <div id="admin" class="page active">
-        <h2>Admin Dashboard</h2>
-        
-        <!-- Password Login Section -->
-        <div id="adminLoginContainer">
-            <p>Please enter the admin password to continue:</p>
-            <input type="password" id="adminPassword" placeholder="Password">
-            <button onclick="verifyAdmin()">Unlock</button>
-            
-            <div class="checkbox-container">
-                <input type="checkbox" id="showPasswordToggle" onclick="togglePassword()">
-                <label for="showPasswordToggle">Show Password</label>
+        <div class="container">
+
+            <div id="adminLoginContainer" class="card" style="max-width: 400px; margin: 60px auto; text-align: center;">
+                <h2>Admin Login</h2>
+                <p class="subtitle" style="margin-bottom: 20px;">Secure access required</p>
+
+                <div class="input-group">
+                    <input type="password" id="adminPassword" placeholder="Enter System Password">
+                </div>
+
+                <button class="btn btn-primary" style="width: 100%; max-width: 320px;"
+                    onclick="verifyAdmin()">Authenticate</button>
+
+                <label class="checkbox-container">
+                    <input type="checkbox" id="showPasswordToggle" onclick="togglePassword()"> Show Password
+                </label>
+
+                <p id="loginError" style="color: var(--accent-red); margin-top: 15px; display: none; font-weight: 500;">
+                    Incorrect password!</p>
             </div>
 
-            <p id="loginError" style="color: #ff4444; display: none;">Incorrect password!</p>
-        </div>
+            <div id="adminDashboard" style="display: none;">
+                <h2>AI Facial Recognition System</h2>
+                <p class="subtitle">System Overview</p>
 
-        <!-- Hidden Dashboard (Revealed after login) -->
-        <div id="adminDashboard" style="display: none;">
-            
-            <div style="background: #1f1f1f; padding: 10px; border-radius: 8px; display: inline-block;">
-                <button onclick="startTraining()">Add User / Train Model</button>
-                <button onclick="loadUsers()">Manage Users</button>
-                <button onclick="logoutAdmin()" style="background-color: #ff4444;">Logout</button>
-            </div>
-            
-            <div id="userListContainer" style="display: none; margin-top: 20px;">
-                <h3>Registered Users</h3>
-                <ul id="userList"></ul>
-            </div>
-            
-            <div id="trainContainer" style="display: none; margin-top: 20px;">
-                <button onclick="sendCaptureSignal()" style="background-color: green;">📸 Capture Angle</button>
-                <br>
-                <img id="trainResult" src="" width="640" height="480">
+                <div class="btn-group" style="justify-content: center;">
+                    <button class="btn btn-primary" onclick="startTraining()">➕ Add New Face (Train)</button>
+                    <button class="btn btn-secondary" onclick="loadUsers()">👥 Manage Database</button>
+                    <button class="btn btn-danger" onclick="logoutAdmin()">🚪 Logout</button>
+                </div>
+
+                <!-- Settings Panel -->
+                <div class="card" style="max-width: 600px; margin: 0 auto;">
+                    <h3>Security Notifications</h3>
+
+                    <div class="toggle-row">
+                        <div class="toggle-info">
+                            <span class="toggle-title">Master Email Service</span>
+                            <span class="toggle-desc">Send email logs for recognized personnel</span>
+                        </div>
+                        <button id="btnEmailService" class="btn btn-secondary"
+                            onclick="toggleSetting('email_service')">Loading...</button>
+                    </div>
+
+                    <div class="toggle-row">
+                        <div class="toggle-info">
+                            <span class="toggle-title">Unknown Intruder Alerts</span>
+                            <span class="toggle-desc">Capture and email photos of unrecognized faces</span>
+                        </div>
+                        <button id="btnUnknownEmail" class="btn btn-secondary"
+                            onclick="toggleSetting('unknown_email')">Loading...</button>
+                    </div>
+                </div>
+
+                <!-- Users Panel -->
+                <div id="userListContainer" class="card" style="display: none; max-width: 600px; margin: 24px auto 0;">
+                    <h3>Registered Personnel DB</h3>
+                    <ul id="userList"></ul>
+                </div>
+
+                <!-- Training Panel -->
+                <div id="trainContainer" class="card"
+                    style="display: none; max-width: 690px; margin: 24px auto 0; text-align: center;">
+                    <h3>AI Facial Registration</h3>
+                    <button class="btn btn-success" onclick="sendCaptureSignal()">📸 Capture Current Angle</button>
+                    <br>
+                    <img id="trainResult" src="" width="640" height="480">
+                </div>
             </div>
         </div>
     </div>
 
     <!-- CLIENT PAGE -->
     <div id="client" class="page">
-        <h2>Live Camera Tracking</h2>
-        <p>Accessing your device's local camera...</p>
-        <button onclick="startTracking()">Start Live Tracking</button>
-        <button onclick="stopCamera()" style="background-color: darkred;">Stop Camera</button>
-        <br>
-        
-        <div id="videoContainer" class="video-wrapper">
-            <video id="webcam" autoplay playsinline muted></video>
-            <canvas id="overlay" width="640" height="480"></canvas>
+        <div class="container">
+            <h2>Security Feed</h2>
+            <p class="subtitle">Live AI Detection</p>
+
+            <div class="btn-group" style="justify-content: center;">
+                <button class="btn btn-primary" onclick="startTracking()">▶ Start Live Feed</button>
+                <button class="btn btn-danger" onclick="stopCamera()">⏹ Stop Camera</button>
+            </div>
+
+            <div id="videoContainer" class="video-wrapper">
+                <video id="webcam" autoplay playsinline muted></video>
+                <canvas id="overlay" width="640" height="480"></canvas>
+            </div>
         </div>
     </div>
 
     <script>
         let ws;
         let isAdminAuthenticated = false;
-        
+
+        let emailServiceEnabled = false;
+        let unknownEmailEnabled = false;
+
         const video = document.getElementById('webcam');
         const canvas = document.getElementById('canvas');
         const ctx = canvas.getContext('2d');
@@ -106,44 +448,99 @@
             document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById(tabId).classList.add('active');
-            event.target.classList.add('active');
+
+            document.querySelectorAll('.tab-btn').forEach(b => {
+                if (b.innerText.toLowerCase().includes(tabId.replace('admin', 'dashboard').replace('client', 'live'))) {
+                    b.classList.add('active');
+                }
+            });
+            event.currentTarget.classList.add('active');
             stopCamera();
         }
 
         function togglePassword() {
             const passInput = document.getElementById('adminPassword');
-            if (passInput.type === "password") {
-                passInput.type = "text";
-            } else {
-                passInput.type = "password";
-            }
+            passInput.type = passInput.type === "password" ? "text" : "password";
         }
 
         async function verifyAdmin() {
             const pass = document.getElementById('adminPassword').value;
             const res = await fetch('/api/admin-login', {
                 method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({password: pass})
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: pass })
             });
             const data = await res.json();
-            
+
             if (data.success) {
                 isAdminAuthenticated = true;
                 document.getElementById('adminLoginContainer').style.display = 'none';
                 document.getElementById('adminDashboard').style.display = 'block';
                 document.getElementById('loginError').style.display = 'none';
-                document.getElementById('adminPassword').value = ''; 
+                document.getElementById('adminPassword').value = '';
                 document.getElementById('showPasswordToggle').checked = false;
                 document.getElementById('adminPassword').type = "password";
+
+                loadSettings();
             } else {
                 document.getElementById('loginError').style.display = 'block';
             }
         }
 
+        async function loadSettings() {
+            const res = await fetch('/api/settings');
+            const data = await res.json();
+            emailServiceEnabled = data.email_service_enabled;
+            unknownEmailEnabled = data.unknown_email_enabled;
+            updateSettingsUI();
+        }
+
+        function updateSettingsUI() {
+            const btnEmail = document.getElementById('btnEmailService');
+            const btnUnknown = document.getElementById('btnUnknownEmail');
+
+            btnEmail.innerText = emailServiceEnabled ? 'Enabled' : 'Disabled';
+            btnEmail.className = emailServiceEnabled ? 'btn btn-success' : 'btn btn-secondary';
+
+            btnUnknown.innerText = unknownEmailEnabled ? 'Enabled' : 'Disabled';
+            btnUnknown.className = unknownEmailEnabled ? 'btn btn-success' : 'btn btn-secondary';
+
+            if (!emailServiceEnabled) {
+                btnUnknown.style.opacity = "0.4";
+                btnUnknown.style.pointerEvents = "none";
+                btnUnknown.innerText = "Disabled (Master Off)";
+            } else {
+                btnUnknown.style.opacity = "1";
+                btnUnknown.style.pointerEvents = "auto";
+            }
+        }
+
+        async function toggleSetting(settingName) {
+            let payload = {};
+            if (settingName === 'email_service') {
+                emailServiceEnabled = !emailServiceEnabled;
+                payload.email_service_enabled = emailServiceEnabled;
+
+                if (!emailServiceEnabled) {
+                    unknownEmailEnabled = false;
+                    payload.unknown_email_enabled = false;
+                }
+            } else if (settingName === 'unknown_email') {
+                unknownEmailEnabled = !unknownEmailEnabled;
+                payload.unknown_email_enabled = unknownEmailEnabled;
+            }
+
+            await fetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            updateSettingsUI();
+        }
+
         function logoutAdmin() {
             isAdminAuthenticated = false;
-            stopCamera(); 
+            stopCamera();
             document.getElementById('adminDashboard').style.display = 'none';
             document.getElementById('userListContainer').style.display = 'none';
             document.getElementById('trainContainer').style.display = 'none';
@@ -151,12 +548,8 @@
         }
 
         async function initCamera() {
-            const stream = await navigator.mediaDevices.getUserMedia({ 
-                video: { 
-                    facingMode: "user",
-                    width: { ideal: 640 }, 
-                    height: { ideal: 480 } 
-                } 
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }
             });
             video.srcObject = stream;
             return new Promise(resolve => {
@@ -180,61 +573,72 @@
         function captureAndSend() {
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                // Asynchronous binary sending to prevent mobile browser freeze
                 canvas.toBlob((blob) => {
-                    if (ws.readyState === WebSocket.OPEN) {
-                        ws.send(blob);
-                    }
+                    if (ws.readyState === WebSocket.OPEN) ws.send(blob);
                 }, 'image/jpeg', 0.40);
             }
         }
 
-        // --- TRACKING LOGIC (Smooth LERP Overlay) ---
         let currentBoxes = [];
         let targetBoxes = [];
 
         async function startTracking() {
             stopCamera();
             await initCamera();
-            
+
             document.getElementById('videoContainer').style.display = 'block';
-            
-            canvas.width = 320; 
+            canvas.width = 320;
             canvas.height = 240;
-            
+
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${protocol}//${window.location.host}/ws/track`);
-            
+
             ws.onmessage = (event) => {
-                const faces = JSON.parse(event.data);
-                
-                // Map incoming server data to target coordinates
-                targetBoxes = faces.map(f => {
+                const payload = JSON.parse(event.data);
+
+                targetBoxes = payload.faces.map(f => {
                     return {
                         x1: 640 - (f.box[2] * 2),
                         x2: 640 - (f.box[0] * 2),
                         y1: f.box[1] * 2,
                         y2: f.box[3] * 2,
                         name: f.name,
-                        score: f.score
+                        score: f.score,
+                        direction: f.direction
                     };
                 });
-                
+
                 requestAnimationFrame(captureAndSend);
             };
 
             ws.onopen = () => {
                 captureAndSend();
-                // Start the smooth render loop
                 requestAnimationFrame(renderLoop);
             };
         }
 
-        // Smooth Interpolation (LERP) Rendering Loop
         function renderLoop() {
             oCtx.clearRect(0, 0, overlay.width, overlay.height);
 
-            // Initialize currentBoxes if empty
+            const lineLeft = 64;
+            const lineRight = 576;
+
+            oCtx.strokeStyle = "rgba(6, 182, 212, 0.4)";
+            oCtx.lineWidth = 2;
+            oCtx.setLineDash([8, 8]);
+
+            oCtx.beginPath();
+            oCtx.moveTo(lineLeft, 0);
+            oCtx.lineTo(lineLeft, overlay.height);
+            oCtx.stroke();
+
+            oCtx.beginPath();
+            oCtx.moveTo(lineRight, 0);
+            oCtx.lineTo(lineRight, overlay.height);
+            oCtx.stroke();
+
+            oCtx.setLineDash([]);
+
             if (currentBoxes.length !== targetBoxes.length) {
                 currentBoxes = JSON.parse(JSON.stringify(targetBoxes));
             }
@@ -246,25 +650,34 @@
                     curr = currentBoxes[i];
                 }
 
-                // LERP formula: Smoothly glide 35% of the distance toward the target each frame
                 curr.x1 += (target.x1 - curr.x1) * 0.35;
                 curr.y1 += (target.y1 - curr.y1) * 0.35;
                 curr.x2 += (target.x2 - curr.x2) * 0.35;
                 curr.y2 += (target.y2 - curr.y2) * 0.35;
                 curr.name = target.name;
                 curr.score = target.score;
+                curr.direction = target.direction;
 
-                const color = curr.name !== "Unknown" ? "#00FF00" : "#FF0000";
-                
-                // Draw Smooth Box
+                const color = curr.name !== "Unknown" ? "#10b981" : "#ef4444";
+
                 oCtx.strokeStyle = color;
                 oCtx.lineWidth = 3;
+                oCtx.shadowColor = "rgba(0,0,0,0.8)";
+                oCtx.shadowBlur = 4;
                 oCtx.strokeRect(curr.x1, curr.y1, curr.x2 - curr.x1, curr.y2 - curr.y1);
-                
-                // Draw Label
+                oCtx.shadowBlur = 0;
+
+                const textWidth = oCtx.measureText(`${curr.name} (${curr.score.toFixed(2)})`).width;
+                oCtx.fillStyle = "rgba(15, 17, 23, 0.7)";
+                oCtx.fillRect(curr.x1 - 2, curr.y1 - 38, Math.max(textWidth + 20, 160), 38);
+
                 oCtx.fillStyle = color;
-                oCtx.font = "bold 18px Arial";
-                oCtx.fillText(`${curr.name} (${curr.score.toFixed(2)})`, curr.x1, curr.y1 - 8);
+                oCtx.font = "600 15px Inter";
+                oCtx.fillText(`${curr.name} (${curr.score.toFixed(2)})`, curr.x1 + 4, curr.y1 - 22);
+
+                oCtx.font = "500 12px Inter";
+                oCtx.fillStyle = "#94a3b8";
+                oCtx.fillText(curr.direction, curr.x1 + 4, curr.y1 - 6);
             });
 
             if (ws && ws.readyState === WebSocket.OPEN) {
@@ -272,32 +685,28 @@
             }
         }
 
-        // --- TRAINING LOGIC (Optimized for Smooth Camera Feed) ---
         async function startTraining() {
-            const username = prompt("Enter new user's name:");
+            const username = prompt("Enter New Personnel Name:");
             if (!username) return;
 
             stopCamera();
             await initCamera();
-            
+
             document.getElementById('trainContainer').style.display = 'block';
             document.getElementById('userListContainer').style.display = 'none';
 
-            // Lowered slightly from 640x480 to 480x360 to eliminate browser encoder lag
             canvas.width = 480;
             canvas.height = 360;
 
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${protocol}//${window.location.host}/ws/train/${username}`);
-            
+
             ws.onmessage = (event) => {
-                if(event.data === "DONE") {
-                    alert(`Training for ${username} complete!`);
+                if (event.data === "DONE") {
+                    alert(`Training for ${username} complete! Database updated.`);
                     stopCamera();
                 } else {
                     document.getElementById('trainResult').src = event.data;
-                    
-                    // Use a steady non-blocking timeout loop for smooth rendering
                     setTimeout(() => {
                         if (ws && ws.readyState === WebSocket.OPEN) {
                             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -327,22 +736,29 @@
             stopCamera();
             const res = await fetch('/api/users');
             const data = await res.json();
-            
+
             const list = document.getElementById('userList');
             list.innerHTML = '';
-            data.users.forEach(user => {
-                list.innerHTML += `<li>${user} <button onclick="deleteUser('${user}')" style="background:red; padding:5px 10px; margin:0;">Delete</button></li>`;
-            });
+
+            if (data.users.length === 0) {
+                list.innerHTML = '<li style="color: var(--text-muted); justify-content: center;">Database is currently empty</li>';
+            } else {
+                data.users.forEach(user => {
+                    list.innerHTML += `<li>${user} <button class="btn btn-danger" onclick="deleteUser('${user}')">Remove</button></li>`;
+                });
+            }
+
             document.getElementById('userListContainer').style.display = 'block';
             document.getElementById('trainContainer').style.display = 'none';
         }
 
         async function deleteUser(username) {
-            if (confirm(`Are you sure you want to delete ${username}?`)) {
+            if (confirm(`Are you sure you want to completely remove ${username} from the system?`)) {
                 await fetch(`/api/users/${username}`, { method: 'DELETE' });
                 loadUsers();
             }
         }
     </script>
 </body>
+
 </html>

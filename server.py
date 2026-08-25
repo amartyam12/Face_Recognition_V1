@@ -8,21 +8,46 @@ from send_email import email_send
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, Request
 from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 import uvicorn
 from backend import FaceEngine
 from pydantic import BaseModel
+from typing import Optional
 
 load_dotenv()  # Load environment variables from .env file
 
-email_cooldowns = {}  # { "Username": timestamp }
-unknown_cooldown = 0  # Timestamp tracker for unknown faces
-COOLDOWN_SECONDS = 60  # 1 minute rate limit
+# --- GLOBAL SYSTEM SETTINGS & TRACKERS ---
+email_service_enabled = False  # Default OFF
+unknown_email_enabled = False  # Default OFF
+
+email_cooldowns = {}
+unknown_cooldown = 0
+COOLDOWN_SECONDS = 60
+
+# Track movement states: { "Username": { "anchor": "LEFT/RIGHT", "last_transition_time": 0 } }
+door_states = {}
+latest_movement_log = "System Started. Waiting for movement..."
+
+
+def log_movement_event(name, direction_str):
+    global latest_movement_log
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    log_entry = f"[{timestamp}] {name} moved {direction_str}"
+
+    with open("movement.log", "a") as f:
+        f.write(log_entry + "\n")
+
+    latest_movement_log = log_entry
+    print(f"[MOVEMENT LOG] {log_entry}")
 
 
 class LoginRequest(BaseModel):
     password: str
+
+
+class SettingsRequest(BaseModel):
+    email_service_enabled: Optional[bool] = None
+    unknown_email_enabled: Optional[bool] = None
 
 
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
@@ -37,6 +62,24 @@ async def admin_login(req: LoginRequest):
     if req.password == ADMIN_PASSWORD:
         return {"success": True}
     return {"success": False}
+
+
+@app.get("/api/settings")
+async def get_settings():
+    return {
+        "email_service_enabled": email_service_enabled,
+        "unknown_email_enabled": unknown_email_enabled,
+    }
+
+
+@app.post("/api/settings")
+async def update_settings(req: SettingsRequest):
+    global email_service_enabled, unknown_email_enabled
+    if req.email_service_enabled is not None:
+        email_service_enabled = req.email_service_enabled
+    if req.unknown_email_enabled is not None:
+        unknown_email_enabled = req.unknown_email_enabled
+    return {"success": True}
 
 
 def decode_base64_to_cv2(b64_string):
@@ -67,12 +110,12 @@ async def delete_user(username: str):
 
 
 # ==========================================
-# WEBSOCKET: LIVE TRACKING (JSON + Email Cooldown)
+# WEBSOCKET: LIVE TRACKING (Wide Dual-Line Logic)
 # ==========================================
 @app.websocket("/ws/track")
 async def track_endpoint(websocket: WebSocket):
     await websocket.accept()
-    global unknown_cooldown
+    global unknown_cooldown, latest_movement_log
     try:
         while True:
             message = await websocket.receive()
@@ -85,7 +128,7 @@ async def track_endpoint(websocket: WebSocket):
 
             nparr = np.frombuffer(data, np.uint8)
             frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-            
+
             if frame is None:
                 continue
 
@@ -93,93 +136,124 @@ async def track_endpoint(websocket: WebSocket):
             current_time = time.time()
             results = []
 
+            # Define the two virtual lines pushed to the edges (10% and 90% of the frame width)
+            frame_height, frame_width = frame.shape[:2]
+            line_screen_right = (
+                frame_width * 0.10
+            )  # 10% mark (appears on Right visually)
+            line_screen_left = frame_width * 0.90  # 90% mark (appears on Left visually)
+
             for face in faces:
                 bbox = face.bbox.astype(int)
                 x1, y1, x2, y2 = bbox[0], bbox[1], bbox[2], bbox[3]
-
                 name, score = engine.match_face(face.embedding)
 
-                # --- EMAIL TRIGGER & COOLDOWN LOGIC ---
-                if name != "Unknown":
-                    last_sent_time = email_cooldowns.get(name, 0)
-                    if current_time - last_sent_time > COOLDOWN_SECONDS:
-                        email_cooldowns[name] = current_time
-                        try:
-                            # Encode current frame to JPEG bytes for attachment
-                            _, buffer = cv2.imencode('.jpg', frame)
-                            frame_bytes = buffer.tobytes()
-                            
-                            email_send(name, frame_bytes)
-                            print(f"Email alert sent for recognized user: {name}")
-                        except Exception as e:
-                            print(f"Failed to send email: {e}")
-                            
+                # --- EMAIL LOGIC ---
+                if email_service_enabled:
+                    if name != "Unknown":
+                        last_sent_time = email_cooldowns.get(name, 0)
+                        if current_time - last_sent_time > COOLDOWN_SECONDS:
+                            email_cooldowns[name] = current_time
+                            try:
+                                _, buffer = cv2.imencode(".jpg", frame)
+                                email_send(name, buffer.tobytes())
+                            except Exception:
+                                pass
+                    else:
+                        if unknown_email_enabled:
+                            if current_time - unknown_cooldown > COOLDOWN_SECONDS:
+                                unknown_cooldown = current_time
+                                try:
+                                    _, buffer = cv2.imencode(".jpg", frame)
+                                    email_send("Unknown", buffer.tobytes())
+                                except Exception:
+                                    pass
+
+                # --- WIDE DUAL-LINE TRIPWIRE LOGIC ---
+                center_x = (x1 + x2) / 2
+
+                # Check current zone based on mirrored video screen logic
+                if center_x > line_screen_left:
+                    current_zone = "LEFT"
+                elif center_x < line_screen_right:
+                    current_zone = "RIGHT"
                 else:
-                    # Cooldown for Unknown faces (e.g., 60 seconds so it doesn't spam your inbox)
-                    if current_time - unknown_cooldown > COOLDOWN_SECONDS:
-                        unknown_cooldown = current_time
-                        try:
-                            _, buffer = cv2.imencode('.jpg', frame)
-                            frame_bytes = buffer.tobytes()
-                            
-                            email_send("Unknown", frame_bytes)
-                            print("Email alert sent for Unknown person with photo attachment!")
-                        except Exception as e:
-                            print(f"Failed to send unknown email: {e}")
-                # --------------------------------------
+                    current_zone = "CENTER"
 
-                results.append({
-                    "box": [int(x1), int(y1), int(x2), int(y2)],
-                    "name": name,
-                    "score": float(score)
-                })
+                # Initialize user state if they just appeared
+                if name not in door_states:
+                    door_states[name] = {
+                        "anchor": current_zone,
+                        "last_transition_time": 0,
+                    }
 
-            await websocket.send_text(json.dumps(results))
+                user_state = door_states[name]
+
+                # If they enter a new outer zone (Left or Right) that is different from their anchor
+                if (
+                    current_zone in ["LEFT", "RIGHT"]
+                    and current_zone != user_state["anchor"]
+                ):
+                    # Debounce: Ensure they committed to crossing for 0.8 seconds
+                    if current_time - user_state["last_transition_time"] > 0.8:
+
+                        # We only log full crossings (LEFT -> RIGHT or RIGHT -> LEFT)
+                        if user_state["anchor"] in ["LEFT", "RIGHT"]:
+                            log_movement_event(
+                                name, f"from {user_state['anchor']} to {current_zone}"
+                            )
+
+                        # Lock in their new anchor zone
+                        user_state["anchor"] = current_zone
+                        user_state["last_transition_time"] = current_time
+
+                action_status = f"Zone: {current_zone}"
+
+                results.append(
+                    {
+                        "box": [int(x1), int(y1), int(x2), int(y2)],
+                        "name": name,
+                        "score": float(score),
+                        "direction": action_status,
+                    }
+                )
+
+            payload = {"faces": results, "latest_log": latest_movement_log}
+            await websocket.send_text(json.dumps(payload))
 
     except Exception as e:
         print(f"Client disconnected or error: {e}")
 
 
 # ==========================================
-# WEBSOCKET: 9-ANGLE TRAINING (Admin Page)
+# WEBSOCKET: 9-ANGLE TRAINING
 # ==========================================
 @app.websocket("/ws/train/{username}")
 async def train_endpoint(websocket: WebSocket, username: str):
     await websocket.accept()
     embeddings_list = []
     current_face = None
-
-    # instructions = [
-    #     "1. Look STRAIGHT at the camera",
-    #     "2. Turn head slightly LEFT",
-    #     "3. Turn head slightly RIGHT",
-    #     "4. Look UP slightly",
-    #     "5. Look DOWN slightly",
-    #     "6. Turn head further LEFT",
-    #     "7. Turn head further RIGHT",
-    #     "8. Tilt head sideways",
-    #     "9. One more neutral frontal look",
-    # ]
-    
     instructions = [
-            "1. Look STRAIGHT at the camera",
-            "2. Turn head LEFT",
-            "3. Turn head RIGHT",
-        ]
+        "1. Look STRAIGHT at the camera",
+        "2. Turn head slightly LEFT",
+        "3. Turn head slightly RIGHT",
+        "4. Look UP slightly",
+        "5. Look DOWN slightly",
+        "6. Turn head further LEFT",
+        "7. Turn head further RIGHT",
+        "8. Tilt head sideways",
+        "9. One more neutral frontal look",
+    ]
 
     try:
-        # while len(embeddings_list) < 9:
-        while len(embeddings_list) < 3:
+        while len(embeddings_list) < 9:
             message = await websocket.receive()
-
-            # Safely handle text commands (like "CAPTURE") vs binary frame blobs
             if "text" in message:
                 data = message["text"]
                 if data == "CAPTURE":
                     if current_face is not None:
                         embeddings_list.append(current_face.embedding)
-                        # if len(embeddings_list) == 9:
-                        if len(embeddings_list) == 3:
+                        if len(embeddings_list) == 9:
                             engine.save_new_user(username, embeddings_list)
                             await websocket.send_text("DONE")
                             break
@@ -193,7 +267,6 @@ async def train_endpoint(websocket: WebSocket, username: str):
 
             if frame is None:
                 continue
-
             faces = engine.detect_faces(frame)
             current_face = faces[0] if len(faces) > 0 else None
 
@@ -206,15 +279,13 @@ async def train_endpoint(websocket: WebSocket, username: str):
             step = len(embeddings_list)
             cv2.putText(
                 frame,
-                # f"Step {step+1}/9: {instructions[step]}",
-                f"Step {step+1}/3: {instructions[step]}",
+                f"Step {step+1}/9: {instructions[step]}",
                 (20, 40),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.7,
                 (0, 255, 255),
                 2,
             )
-
             result_b64 = encode_cv2_to_base64(frame)
             await websocket.send_text(result_b64)
 
