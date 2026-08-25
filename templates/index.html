@@ -10,6 +10,7 @@
         .tab-btn { background: none; border: none; color: white; padding: 10px 20px; font-size: 18px; cursor: pointer; }
         .tab-btn.active { border-bottom: 3px solid #3a7ebf; }
         .page { display: none; padding: 20px; }
+        .page.active { display: block; }
         
         button { background-color: #3a7ebf; color: white; border: none; padding: 10px 20px; font-size: 16px; cursor: pointer; border-radius: 5px; margin: 10px;}
         ul { list-style-type: none; padding: 0; max-width: 400px; margin: 0 auto;}
@@ -17,12 +18,12 @@
         input[type="password"], input[type="text"] { border-radius: 5px; border: 1px solid #555; background: #333; color: white; padding: 10px; font-size: 16px;}
         .checkbox-container { margin-top: 10px; font-size: 14px; color: #ccc; }
 
-        .page.active { display: block; }
+        /* Video Overlay Styling for Client Page */
+        .video-wrapper { position: relative; width: 640px; height: 480px; margin: 20px auto; display: none; }
+        #webcam { position: absolute; top: 0; left: 0; width: 640px; height: 480px; transform: scaleX(-1); border-radius: 8px; display: block; object-fit: cover;}
+        #overlay { position: absolute; top: 0; left: 0; width: 640px; height: 480px; z-index: 10; display: block; pointer-events: none; transition: all 0.1s ease-out; }
         
-        /* Client Stream Wrapper */
-        #videoContainer { display: none; margin-top: 20px; }
-        #trackResult { width: 320px; height: 240px; border-radius: 8px; border: 2px solid #333; transform: scaleX(-1); object-fit: cover; }
-        
+        /* Hidden canvas for capturing compressed binary frames */
         #canvas { display: none; }
         #trainResult { max-width: 100%; border: 2px solid #333; margin-top: 20px; border-radius: 8px;}
     </style>
@@ -85,9 +86,9 @@
         <button onclick="stopCamera()" style="background-color: darkred;">Stop Camera</button>
         <br>
         
-        <div id="videoContainer">
-            <video id="webcam" autoplay playsinline muted style="display:none;"></video>
-            <img id="trackResult">
+        <div id="videoContainer" class="video-wrapper">
+            <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="overlay" width="640" height="480"></canvas>
         </div>
     </div>
 
@@ -98,6 +99,8 @@
         const video = document.getElementById('webcam');
         const canvas = document.getElementById('canvas');
         const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const oCtx = overlay.getContext('2d');
 
         function switchTab(tabId) {
             document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -107,7 +110,6 @@
             stopCamera();
         }
 
-        // --- AUTHENTICATION LOGIC ---
         function togglePassword() {
             const passInput = document.getElementById('adminPassword');
             if (passInput.type === "password") {
@@ -119,13 +121,11 @@
 
         async function verifyAdmin() {
             const pass = document.getElementById('adminPassword').value;
-            
             const res = await fetch('/api/admin-login', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({password: pass})
             });
-            
             const data = await res.json();
             
             if (data.success) {
@@ -144,14 +144,12 @@
         function logoutAdmin() {
             isAdminAuthenticated = false;
             stopCamera(); 
-            
             document.getElementById('adminDashboard').style.display = 'none';
             document.getElementById('userListContainer').style.display = 'none';
             document.getElementById('trainContainer').style.display = 'none';
             document.getElementById('adminLoginContainer').style.display = 'block';
         }
 
-        // --- CAMERA & WEBSOCKET LOGIC ---
         async function initCamera() {
             const stream = await navigator.mediaDevices.getUserMedia({ 
                 video: { 
@@ -172,21 +170,33 @@
         function stopCamera() {
             if (ws) ws.close();
             if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
-            
             document.getElementById('trainContainer').style.display = 'none';
             document.getElementById('userListContainer').style.display = 'none';
             document.getElementById('trainResult').src = "";
             document.getElementById('videoContainer').style.display = 'none';
-            document.getElementById('trackResult').src = "";
+            oCtx.clearRect(0, 0, overlay.width, overlay.height);
         }
 
-        // --- TRACKING LOGIC (Optimized Image Streaming for Mobile) ---
+        function captureAndSend() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                // Asynchronous binary sending to prevent mobile browser freeze
+                canvas.toBlob((blob) => {
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(blob);
+                    }
+                }, 'image/jpeg', 0.40);
+            }
+        }
+
+        // --- TRACKING LOGIC (JSON Coordinates Overlay) ---
         async function startTracking() {
             stopCamera();
             await initCamera();
             
             document.getElementById('videoContainer').style.display = 'block';
             
+            // Shrink canvas payload for smooth transmission
             canvas.width = 320; 
             canvas.height = 240;
             
@@ -194,24 +204,35 @@
             ws = new WebSocket(`${protocol}//${window.location.host}/ws/track`);
             
             ws.onmessage = (event) => {
-                document.getElementById('trackResult').src = event.data;
+                const faces = JSON.parse(event.data);
                 
-                // Ping-pong loop for fluid delivery without thread locking
-                setTimeout(() => {
-                    if (ws && ws.readyState === WebSocket.OPEN) {
-                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                        canvas.toBlob((blob) => {
-                            if (ws.readyState === WebSocket.OPEN) ws.send(blob);
-                        }, 'image/jpeg', 0.35);
-                    }
-                }, 30);
+                oCtx.clearRect(0, 0, overlay.width, overlay.height);
+                
+                faces.forEach(f => {
+                    // Map 320x240 coordinates up to 640x480 UI scale and account for CSS mirror flip
+                    const x1 = 640 - (f.box[2] * 2);
+                    const x2 = 640 - (f.box[0] * 2);
+                    const y1 = f.box[1] * 2;
+                    const y2 = f.box[3] * 2;
+                    
+                    // Green for known users, Red for "Unknown"
+                    const color = f.name !== "Unknown" ? "#00FF00" : "#FF0000";
+                    
+                    oCtx.strokeStyle = color;
+                    oCtx.lineWidth = 3;
+                    oCtx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+                    
+                    oCtx.fillStyle = color;
+                    oCtx.font = "bold 18px Arial";
+                    oCtx.fillText(`${f.name} (${f.score.toFixed(2)})`, x1, y1 - 8);
+                });
+                
+                // Ping-Pong Sync for next frame capture
+                requestAnimationFrame(captureAndSend);
             };
 
             ws.onopen = () => {
-                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                canvas.toBlob((blob) => {
-                    if (ws.readyState === WebSocket.OPEN) ws.send(blob);
-                }, 'image/jpeg', 0.35);
+                captureAndSend();
             };
         }
 
@@ -263,7 +284,6 @@
             }
         }
 
-        // --- DATABASE LOGIC ---
         async function loadUsers() {
             stopCamera();
             const res = await fetch('/api/users');
