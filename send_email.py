@@ -6,7 +6,7 @@ load_dotenv()
 
 resend.api_key = os.getenv("EMAIL_KEY")
 
-def email_send(username):  # Accepts the name dynamically
+def email_send(username): 
   r = resend.Emails.send({
     "from": os.getenv("SENDER_EMAIL"),
     "to": os.getenv("RECEIVER_EMAIL"),

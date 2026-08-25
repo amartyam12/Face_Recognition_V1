@@ -19,8 +19,10 @@ load_dotenv()  # Load environment variables from .env file
 email_cooldowns = {}  # Dictionary to track the last email sent time for each user
 COOLDOWN_SECONDS = 60  # Cooldown period in seconds (1 minute)
 
+
 class LoginRequest(BaseModel):
     password: str
+
 
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
 
@@ -28,33 +30,40 @@ app = FastAPI()
 engine = FaceEngine()
 templates = Jinja2Templates(directory="templates")
 
+
 @app.post("/api/admin-login")
 async def admin_login(req: LoginRequest):
     if req.password == ADMIN_PASSWORD:
         return {"success": True}
     return {"success": False}
 
+
 def decode_base64_to_cv2(b64_string):
     encoded_data = b64_string.split(",")[1]
     nparr = np.frombuffer(base64.b64decode(encoded_data), np.uint8)
     return cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
+
 def encode_cv2_to_base64(frame):
-    _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 60])
+    _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 60])
     return "data:image/jpeg;base64," + base64.b64encode(buffer).decode("utf-8")
+
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     return templates.TemplateResponse(request=request, name="index.html")
 
+
 @app.get("/api/users")
 async def get_users():
     return {"users": list(engine.face_db.keys())}
+
 
 @app.delete("/api/users/{username}")
 async def delete_user(username: str):
     success = engine.delete_user(username)
     return {"success": success}
+
 
 # ==========================================
 # WEBSOCKET: LIVE TRACKING (JSON + Email Cooldown)
@@ -74,7 +83,7 @@ async def track_endpoint(websocket: WebSocket):
 
             nparr = np.frombuffer(data, np.uint8)
             frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-            
+
             if frame is None:
                 continue
 
@@ -100,17 +109,20 @@ async def track_endpoint(websocket: WebSocket):
                             print(f"Failed to send email: {e}")
                 # --------------------------------------
 
-                results.append({
-                    "box": [int(x1), int(y1), int(x2), int(y2)],
-                    "name": name,
-                    "score": float(score)
-                })
+                results.append(
+                    {
+                        "box": [int(x1), int(y1), int(x2), int(y2)],
+                        "name": name,
+                        "score": float(score),
+                    }
+                )
 
             # Send coordinate data back as JSON text
             await websocket.send_text(json.dumps(results))
 
     except Exception as e:
         print(f"Client disconnected or error: {e}")
+
 
 # ==========================================
 # WEBSOCKET: 9-ANGLE TRAINING (Admin Page)
@@ -120,43 +132,79 @@ async def train_endpoint(websocket: WebSocket, username: str):
     await websocket.accept()
     embeddings_list = []
     current_face = None
+
+    # instructions = [
+    #     "1. Look STRAIGHT at the camera",
+    #     "2. Turn head slightly LEFT",
+    #     "3. Turn head slightly RIGHT",
+    #     "4. Look UP slightly",
+    #     "5. Look DOWN slightly",
+    #     "6. Turn head further LEFT",
+    #     "7. Turn head further RIGHT",
+    #     "8. Tilt head sideways",
+    #     "9. One more neutral frontal look",
+    # ]
     
     instructions = [
-        "1. Look STRAIGHT at the camera", "2. Turn head slightly LEFT",
-        "3. Turn head slightly RIGHT", "4. Look UP slightly",
-        "5. Look DOWN slightly", "6. Turn head further LEFT",
-        "7. Turn head further RIGHT", "8. Tilt head sideways",
-        "9. One more neutral frontal look",
-    ]
+            "1. Look STRAIGHT at the camera",
+            "2. Turn head LEFT",
+            "3. Turn head RIGHT",
+        ]
 
     try:
-        while len(embeddings_list) < 9:
-            data = await websocket.receive_text()
+        # while len(embeddings_list) < 9:
+        while len(embeddings_list) < 3:
+            message = await websocket.receive()
 
-            if data == "CAPTURE":
-                if current_face is not None:
-                    embeddings_list.append(current_face.embedding)
-                    if len(embeddings_list) == 9:
-                        engine.save_new_user(username, embeddings_list)
-                        await websocket.send_text("DONE")
-                        break
+            # Safely handle text commands (like "CAPTURE") vs binary frame blobs
+            if "text" in message:
+                data = message["text"]
+                if data == "CAPTURE":
+                    if current_face is not None:
+                        embeddings_list.append(current_face.embedding)
+                        # if len(embeddings_list) == 9:
+                        if len(embeddings_list) == 3:
+                            engine.save_new_user(username, embeddings_list)
+                            await websocket.send_text("DONE")
+                            break
+                    continue
+            elif "bytes" in message:
+                data = message["bytes"]
+                nparr = np.frombuffer(data, np.uint8)
+                frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+            else:
                 continue
 
-            frame = decode_base64_to_cv2(data)
+            if frame is None:
+                continue
+
             faces = engine.detect_faces(frame)
             current_face = faces[0] if len(faces) > 0 else None
 
             if current_face is not None:
                 bbox = current_face.bbox.astype(int)
-                cv2.rectangle(frame, (bbox[0], bbox[1]), (bbox[2], bbox[3]), (0, 255, 0), 2)
+                cv2.rectangle(
+                    frame, (bbox[0], bbox[1]), (bbox[2], bbox[3]), (0, 255, 0), 2
+                )
 
             step = len(embeddings_list)
-            cv2.putText(frame, f"Step {step+1}/9: {instructions[step]}", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+            cv2.putText(
+                frame,
+                # f"Step {step+1}/9: {instructions[step]}",
+                f"Step {step+1}/3: {instructions[step]}",
+                (20, 40),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 255, 255),
+                2,
+            )
 
             result_b64 = encode_cv2_to_base64(frame)
             await websocket.send_text(result_b64)
+
     except Exception as e:
         print(f"Training disconnected: {e}")
+
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

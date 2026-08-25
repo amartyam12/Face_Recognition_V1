@@ -189,14 +189,16 @@
             }
         }
 
-        // --- TRACKING LOGIC (JSON Coordinates Overlay) ---
+        // --- TRACKING LOGIC (Smooth LERP Overlay) ---
+        let currentBoxes = [];
+        let targetBoxes = [];
+
         async function startTracking() {
             stopCamera();
             await initCamera();
             
             document.getElementById('videoContainer').style.display = 'block';
             
-            // Shrink canvas payload for smooth transmission
             canvas.width = 320; 
             canvas.height = 240;
             
@@ -206,37 +208,71 @@
             ws.onmessage = (event) => {
                 const faces = JSON.parse(event.data);
                 
-                oCtx.clearRect(0, 0, overlay.width, overlay.height);
-                
-                faces.forEach(f => {
-                    // Map 320x240 coordinates up to 640x480 UI scale and account for CSS mirror flip
-                    const x1 = 640 - (f.box[2] * 2);
-                    const x2 = 640 - (f.box[0] * 2);
-                    const y1 = f.box[1] * 2;
-                    const y2 = f.box[3] * 2;
-                    
-                    // Green for known users, Red for "Unknown"
-                    const color = f.name !== "Unknown" ? "#00FF00" : "#FF0000";
-                    
-                    oCtx.strokeStyle = color;
-                    oCtx.lineWidth = 3;
-                    oCtx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-                    
-                    oCtx.fillStyle = color;
-                    oCtx.font = "bold 18px Arial";
-                    oCtx.fillText(`${f.name} (${f.score.toFixed(2)})`, x1, y1 - 8);
+                // Map incoming server data to target coordinates
+                targetBoxes = faces.map(f => {
+                    return {
+                        x1: 640 - (f.box[2] * 2),
+                        x2: 640 - (f.box[0] * 2),
+                        y1: f.box[1] * 2,
+                        y2: f.box[3] * 2,
+                        name: f.name,
+                        score: f.score
+                    };
                 });
                 
-                // Ping-Pong Sync for next frame capture
                 requestAnimationFrame(captureAndSend);
             };
 
             ws.onopen = () => {
                 captureAndSend();
+                // Start the smooth render loop
+                requestAnimationFrame(renderLoop);
             };
         }
 
-        // --- TRAINING LOGIC ---
+        // Smooth Interpolation (LERP) Rendering Loop
+        function renderLoop() {
+            oCtx.clearRect(0, 0, overlay.width, overlay.height);
+
+            // Initialize currentBoxes if empty
+            if (currentBoxes.length !== targetBoxes.length) {
+                currentBoxes = JSON.parse(JSON.stringify(targetBoxes));
+            }
+
+            targetBoxes.forEach((target, i) => {
+                let curr = currentBoxes[i];
+                if (!curr) {
+                    currentBoxes[i] = JSON.parse(JSON.stringify(target));
+                    curr = currentBoxes[i];
+                }
+
+                // LERP formula: Smoothly glide 35% of the distance toward the target each frame
+                curr.x1 += (target.x1 - curr.x1) * 0.35;
+                curr.y1 += (target.y1 - curr.y1) * 0.35;
+                curr.x2 += (target.x2 - curr.x2) * 0.35;
+                curr.y2 += (target.y2 - curr.y2) * 0.35;
+                curr.name = target.name;
+                curr.score = target.score;
+
+                const color = curr.name !== "Unknown" ? "#00FF00" : "#FF0000";
+                
+                // Draw Smooth Box
+                oCtx.strokeStyle = color;
+                oCtx.lineWidth = 3;
+                oCtx.strokeRect(curr.x1, curr.y1, curr.x2 - curr.x1, curr.y2 - curr.y1);
+                
+                // Draw Label
+                oCtx.fillStyle = color;
+                oCtx.font = "bold 18px Arial";
+                oCtx.fillText(`${curr.name} (${curr.score.toFixed(2)})`, curr.x1, curr.y1 - 8);
+            });
+
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                requestAnimationFrame(renderLoop);
+            }
+        }
+
+        // --- TRAINING LOGIC (Optimized for Smooth Camera Feed) ---
         async function startTraining() {
             const username = prompt("Enter new user's name:");
             if (!username) return;
@@ -247,8 +283,9 @@
             document.getElementById('trainContainer').style.display = 'block';
             document.getElementById('userListContainer').style.display = 'none';
 
-            canvas.width = 640;
-            canvas.height = 480;
+            // Lowered slightly from 640x480 to 480x360 to eliminate browser encoder lag
+            canvas.width = 480;
+            canvas.height = 360;
 
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${protocol}//${window.location.host}/ws/train/${username}`);
@@ -259,6 +296,8 @@
                     stopCamera();
                 } else {
                     document.getElementById('trainResult').src = event.data;
+                    
+                    // Use a steady non-blocking timeout loop for smooth rendering
                     setTimeout(() => {
                         if (ws && ws.readyState === WebSocket.OPEN) {
                             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
