@@ -16,8 +16,9 @@ from pydantic import BaseModel
 
 load_dotenv()  # Load environment variables from .env file
 
-email_cooldowns = {}  # Dictionary to track the last email sent time for each user
-COOLDOWN_SECONDS = 60  # Cooldown period in seconds (1 minute)
+email_cooldowns = {}  # { "Username": timestamp }
+unknown_cooldown = 0  # Timestamp tracker for unknown faces
+COOLDOWN_SECONDS = 60  # 1 minute rate limit
 
 
 class LoginRequest(BaseModel):
@@ -71,6 +72,7 @@ async def delete_user(username: str):
 @app.websocket("/ws/track")
 async def track_endpoint(websocket: WebSocket):
     await websocket.accept()
+    global unknown_cooldown
     try:
         while True:
             message = await websocket.receive()
@@ -83,7 +85,7 @@ async def track_endpoint(websocket: WebSocket):
 
             nparr = np.frombuffer(data, np.uint8)
             frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-
+            
             if frame is None:
                 continue
 
@@ -103,21 +105,35 @@ async def track_endpoint(websocket: WebSocket):
                     if current_time - last_sent_time > COOLDOWN_SECONDS:
                         email_cooldowns[name] = current_time
                         try:
-                            email_send(name)
+                            # Encode current frame to JPEG bytes for attachment
+                            _, buffer = cv2.imencode('.jpg', frame)
+                            frame_bytes = buffer.tobytes()
+                            
+                            email_send(name, frame_bytes)
                             print(f"Email alert sent for recognized user: {name}")
                         except Exception as e:
                             print(f"Failed to send email: {e}")
+                            
+                else:
+                    # Cooldown for Unknown faces (e.g., 60 seconds so it doesn't spam your inbox)
+                    if current_time - unknown_cooldown > COOLDOWN_SECONDS:
+                        unknown_cooldown = current_time
+                        try:
+                            _, buffer = cv2.imencode('.jpg', frame)
+                            frame_bytes = buffer.tobytes()
+                            
+                            email_send("Unknown", frame_bytes)
+                            print("Email alert sent for Unknown person with photo attachment!")
+                        except Exception as e:
+                            print(f"Failed to send unknown email: {e}")
                 # --------------------------------------
 
-                results.append(
-                    {
-                        "box": [int(x1), int(y1), int(x2), int(y2)],
-                        "name": name,
-                        "score": float(score),
-                    }
-                )
+                results.append({
+                    "box": [int(x1), int(y1), int(x2), int(y2)],
+                    "name": name,
+                    "score": float(score)
+                })
 
-            # Send coordinate data back as JSON text
             await websocket.send_text(json.dumps(results))
 
     except Exception as e:
