@@ -4,6 +4,7 @@ import base64
 import os
 import time
 import json
+import asyncio
 from send_email import email_send
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, Request
@@ -132,42 +133,46 @@ async def track_endpoint(websocket: WebSocket):
             if frame is None:
                 continue
 
-            faces = engine.detect_faces(frame)
+            # Push heavy AI detection to background thread
+            faces = await asyncio.to_thread(engine.detect_faces, frame)
             current_time = time.time()
             results = []
 
             # Define the two virtual lines pushed to the edges (10% and 90% of the frame width)
             frame_height, frame_width = frame.shape[:2]
-            line_screen_right = (
-                frame_width * 0.10
-            )  # 10% mark (appears on Right visually)
-            line_screen_left = frame_width * 0.90  # 90% mark (appears on Left visually)
+            line_screen_right = frame_width * 0.10  
+            line_screen_left = frame_width * 0.90  
 
             for face in faces:
                 bbox = face.bbox.astype(int)
                 x1, y1, x2, y2 = bbox[0], bbox[1], bbox[2], bbox[3]
-                name, score = engine.match_face(face.embedding)
+                
+                # Push heavy embedding math to background thread
+                name, score = await asyncio.to_thread(engine.match_face, face.embedding)
 
-                # --- EMAIL LOGIC ---
+                # --- BACKGROUND EMAIL LOGIC ---
                 if email_service_enabled:
                     if name != "Unknown":
                         last_sent_time = email_cooldowns.get(name, 0)
                         if current_time - last_sent_time > COOLDOWN_SECONDS:
                             email_cooldowns[name] = current_time
                             try:
-                                _, buffer = cv2.imencode(".jpg", frame)
-                                email_send(name, buffer.tobytes())
-                            except Exception:
-                                pass
+                                # ONLY send the name, NO image processing for known users
+                                asyncio.create_task(asyncio.to_thread(email_send, name))
+                                print(f"📧 Triggered text-only recognition email for {name}...")
+                            except Exception as e:
+                                print(f"❌ Email Error: {e}")
                     else:
                         if unknown_email_enabled:
                             if current_time - unknown_cooldown > COOLDOWN_SECONDS:
                                 unknown_cooldown = current_time
                                 try:
-                                    _, buffer = cv2.imencode(".jpg", frame)
-                                    email_send("Unknown", buffer.tobytes())
-                                except Exception:
-                                    pass
+                                    # Process and attach the photo for unknown intruders
+                                    _, buffer = cv2.imencode('.jpg', frame)
+                                    asyncio.create_task(asyncio.to_thread(email_send, "Unknown", buffer.tobytes()))
+                                    print(f"🚨 Triggered Intruder Alert email with photo...")
+                                except Exception as e:
+                                    print(f"❌ Email Error: {e}")
 
                 # --- WIDE DUAL-LINE TRIPWIRE LOGIC ---
                 center_x = (x1 + x2) / 2
@@ -267,7 +272,9 @@ async def train_endpoint(websocket: WebSocket, username: str):
 
             if frame is None:
                 continue
-            faces = engine.detect_faces(frame)
+                
+            # Use await to match async execution format
+            faces = await asyncio.to_thread(engine.detect_faces, frame)
             current_face = faces[0] if len(faces) > 0 else None
 
             if current_face is not None:

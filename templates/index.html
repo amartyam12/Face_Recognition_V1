@@ -444,6 +444,12 @@
         const overlay = document.getElementById('overlay');
         const oCtx = overlay.getContext('2d');
 
+        // Animation & Frame Control Variables
+        let currentBoxes = [];
+        let targetBoxes = [];
+        let isWaitingForServer = false;
+        let trackingInterval = null;
+
         function switchTab(tabId) {
             document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -454,8 +460,9 @@
                     b.classList.add('active');
                 }
             });
-            event.currentTarget.classList.add('active');
-            stopCamera();
+            if (event) event.currentTarget.classList.add('active');
+            
+            // Camera purposefully left running to allow background tracking while viewing the dashboard
         }
 
         function togglePassword() {
@@ -561,8 +568,22 @@
         }
 
         function stopCamera() {
-            if (ws) ws.close();
-            if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+            if (trackingInterval) clearInterval(trackingInterval);
+            
+            // Safely close WebSocket without throwing browser errors
+            if (ws) {
+                if (ws.readyState === WebSocket.CONNECTING) {
+                    ws.onclose = function() {}; // Silence the error
+                }
+                ws.close();
+                ws = null; // Completely clear it from memory
+            }
+            
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(t => t.stop());
+                video.srcObject = null;
+            }
+            
             document.getElementById('trainContainer').style.display = 'none';
             document.getElementById('userListContainer').style.display = 'none';
             document.getElementById('trainResult').src = "";
@@ -570,23 +591,28 @@
             oCtx.clearRect(0, 0, overlay.width, overlay.height);
         }
 
+        // Optimized frame extraction and upload
         function captureAndSend() {
+            if (isWaitingForServer) return; // Prevent network flooding
+            
             if (ws && ws.readyState === WebSocket.OPEN) {
+                isWaitingForServer = true;
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                // Compress highly to make upload instantaneous
                 canvas.toBlob((blob) => {
-                    if (ws.readyState === WebSocket.OPEN) ws.send(blob);
-                }, 'image/jpeg', 0.40);
+                    ws.send(blob);
+                }, 'image/jpeg', 0.30);
             }
         }
-
-        let currentBoxes = [];
-        let targetBoxes = [];
 
         async function startTracking() {
             stopCamera();
             await initCamera();
 
             document.getElementById('videoContainer').style.display = 'block';
+            
+            // Keep internal canvas small for network speed
             canvas.width = 320;
             canvas.height = 240;
 
@@ -594,6 +620,8 @@
             ws = new WebSocket(`${protocol}//${window.location.host}/ws/track`);
 
             ws.onmessage = (event) => {
+                isWaitingForServer = false; // Unlock next frame upload
+
                 const payload = JSON.parse(event.data);
 
                 targetBoxes = payload.faces.map(f => {
@@ -607,12 +635,12 @@
                         direction: f.direction
                     };
                 });
-
-                requestAnimationFrame(captureAndSend);
             };
 
             ws.onopen = () => {
-                captureAndSend();
+                // Send frames continuously on a smooth timer
+                if (trackingInterval) clearInterval(trackingInterval);
+                trackingInterval = setInterval(captureAndSend, 80); 
                 requestAnimationFrame(renderLoop);
             };
         }
@@ -650,6 +678,7 @@
                     curr = currentBoxes[i];
                 }
 
+                // Easing calculation for smooth box movement
                 curr.x1 += (target.x1 - curr.x1) * 0.35;
                 curr.y1 += (target.y1 - curr.y1) * 0.35;
                 curr.x2 += (target.x2 - curr.x2) * 0.35;
@@ -733,7 +762,7 @@
         }
 
         async function loadUsers() {
-            stopCamera();
+            // Camera purposefully left running to allow background tracking while viewing users
             const res = await fetch('/api/users');
             const data = await res.json();
 
