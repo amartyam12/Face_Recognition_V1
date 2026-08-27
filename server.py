@@ -164,7 +164,7 @@ async def track_endpoint(websocket: WebSocket):
                                 print(f"❌ Email Error: {e}")
                     else:
                         if unknown_email_enabled:
-                            if current_time - unknown_cooldown > COOLDOWN_SECONDS:
+                            if current_time - unknown_cooldown > 2:
                                 unknown_cooldown = current_time
                                 try:
                                     # Process and attach the photo for unknown intruders
